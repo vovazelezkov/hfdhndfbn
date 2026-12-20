@@ -329,7 +329,7 @@ nav{flex-wrap:nowrap}
     <div class="stat"><div class="stat-icon" data-icon="dumbbell"></div><div class="stat-value" id="historyTotal">0</div><div class="stat-name">Всего подтягиваний</div></div>
     <div class="stat"><div class="stat-icon" data-icon="chart"></div><div class="stat-value" id="historySets">0</div><div class="stat-name">Всего подходов</div></div>
   </div>
-  <div class="inventory-tabs" style="margin-top:20px" id="histTabs"><button class="active" data-hist="cal">Календарь</button><button data-hist="week">Неделя</button><button data-hist="chart">Диаграмма</button><button data-hist="list">Список</button></div>
+  <div class="inventory-tabs" style="margin-top:20px" id="histTabs"><button class="active" data-hist="cal">Календарь</button><button data-hist="week">Неделя</button><button data-hist="chart">Диаграмма</button><button data-hist="list">Список</button><button data-hist="stats">Статистика</button></div>
   <div id="histCal">
     <div class="card"><div class="task-top"><button class="secondary-btn" style="width:auto;margin:0" onclick="shiftCalendar(-1)">Назад</button><strong id="calendarMonth"></strong><button class="secondary-btn" style="width:auto;margin:0" onclick="shiftCalendar(1)">Вперёд</button></div><div class="calendar" id="activityCalendar"></div><div class="hint">Зелёным подсвечены дни с тренировками, точка — есть цель. Нажми на день, чтобы посмотреть и изменить цель ниже.</div></div>
     <div class="card" id="dayPanel">
@@ -348,6 +348,7 @@ nav{flex-wrap:nowrap}
     <div class="card"><div class="inventory-tabs" id="chartTabs"><button data-chart="days">14 дней</button><button class="active" data-chart="weeks">12 недель</button><button data-chart="months">12 месяцев</button></div><div class="chart" id="chartBox"></div><div class="hint" id="chartSum"></div></div>
     <div class="section-title">Личные рекорды</div><div class="card" id="recordBoard"></div>
   </div>
+  <div id="histStats" style="display:none"></div>
   <div id="histList" style="display:none">
     <div class="section-title">Все тренировки</div><div class="card" id="allEntries"></div>
   </div>
@@ -922,7 +923,7 @@ function prCelebrate(reps,bonus){
 }
 
 /* --- история: вкладки и диаграмма --- */
-function setHist(t){["cal","week","chart","list"].forEach(k=>{$("hist"+k.charAt(0).toUpperCase()+k.slice(1)).style.display=k===t?"":"none";});document.querySelectorAll("#histTabs button").forEach(b=>b.classList.toggle("active",b.dataset.hist===t));}
+function setHist(t){["cal","week","chart","list","stats"].forEach(k=>{$("hist"+k.charAt(0).toUpperCase()+k.slice(1)).style.display=k===t?"":"none";});document.querySelectorAll("#histTabs button").forEach(b=>b.classList.toggle("active",b.dataset.hist===t));}
 $("histTabs").addEventListener("click",e=>{const b=e.target.closest("[data-hist]");if(b)setHist(b.dataset.hist);});
 $("chartTabs").addEventListener("click",e=>{const b=e.target.closest("[data-chart]");if(b){chartMode=b.dataset.chart;renderChart();}});
 function renderChart(){
@@ -1305,6 +1306,107 @@ sf=function(){const v=V();if(!v.tested)return 1;const t0=v.str.pullups||0,base=t
 /* реанимация в окне заморозки */
 function reviveFreeze(){const f=getFrozen(),v=V();if(!f||!v.inv.revive)return;v.inv.revive--;f.days.forEach(d=>extra.paid[d]=true);save();render();showToast("Серия возвращена");}
 const _cf=checkFreeze;checkFreeze=function(){_cf();const m=$("freezeModal"),f=getFrozen();let b=$("v4rv");if(m.classList.contains("show")&&f&&V().inv.revive>0){if(!b){b=document.createElement("button");b.id="v4rv";b.className="main-btn";b.style.marginTop="8px";b.onclick=reviveFreeze;$("freezePay").after(b);}b.textContent="ВЕРНУТЬ РЕАНИМАЦИЕЙ";}else if(b)b.remove();};
+render();
+</script>
+<script>
+/* ===== v6: расширенная статистика ===== */
+function stRow(a,b){return '<div class="profile-stat"><span>'+a+'</span><span>'+b+'</span></div>';}
+function stTile(v,n){return '<div class="stat"><div class="stat-value">'+v+'</div><div class="stat-name">'+n+'</div></div>';}
+function stBars(rows){const mx=Math.max(1,...rows.map(r=>r[1]));return rows.map(r=>'<div class="v4row"><span style="width:92px;flex:none">'+r[0]+'</span><span style="flex:1;height:8px;border-radius:4px;background:var(--card2)"><span style="display:block;height:100%;width:'+(r[1]/mx*100)+'%;border-radius:4px;background:var(--green)"></span></span><b style="min-width:34px;text-align:right">'+r[1]+'</b></div>').join("");}
+function longestStreak(){const d=[...new Set(workouts.map(w=>w.dateKey))].sort();let best=0,cur=0,prev=null;d.forEach(k=>{cur=(prev&&prevDay(k)===prev)?cur+1:1;prev=k;if(cur>best)best=cur;});return best;}
+function fmtHours(ms){const m=Math.round(ms/6e4);return m>=60?Math.floor(m/60)+" ч "+(m%60)+" мин":m+" мин";}
+function renderStats(){
+ const el=$("histStats");if(!el)return;
+ if(!workouts.length){el.innerHTML='<div class="card"><div class="empty">Статистика появится после первых подходов</div></div>';return;}
+ const pull=workouts.filter(isPull),xp=getXP(),li=getLevelInfo(xp),level=li.level,lifeXP=getLifeXP();
+ const byDay={};workouts.forEach(w=>(byDay[w.dateKey]=byDay[w.dateKey]||[]).push(w));
+ const days=Object.keys(byDay).sort(),nDays=days.length;
+ const total=getTotalReps(),sets=workouts.length,allReps=workouts.reduce((s,w)=>s+Number(w.reps),0);
+ const pDay=pullByDay(),bestDay=Object.entries(pDay).sort((a,b)=>b[1]-a[1])[0];
+ const byWeek={};pull.forEach(w=>{const k=weekKey(w.time);byWeek[k]=(byWeek[k]||0)+Number(w.reps);});
+ const bestWeek=Object.entries(byWeek).sort((a,b)=>b[1]-a[1])[0];
+ const mKey=d=>dateKey(d).slice(0,7),now=new Date(),cm=mKey(now),pm=mKey(new Date(now.getFullYear(),now.getMonth()-1,1));
+ const mReps=m=>pull.filter(w=>w.dateKey.startsWith(m)).reduce((s,w)=>s+Number(w.reps),0);
+ const curM=mReps(cm),prevM=mReps(pm);
+ const first=days[0],since=Math.max(1,Math.round((new Date(todayKey()+"T12:00:00")-new Date(first+"T12:00:00"))/864e5)+1);
+ /* прогноз до следующего уровня */
+ let eta="—";const rc=days.filter(k=>k>=prevDay(todayKey(),13));
+ if(rc.length){const xr=workouts.filter(w=>w.dateKey>=prevDay(todayKey(),13)&&(w.p||0)===(extra.prestige||0)).reduce((s,w)=>s+wxp(w),0),per=xr/14;if(per>0){const d=Math.ceil((li.needed-li.progress)/per);eta="~"+d+" дн.";}}
+ let eta50="—";if(level<50){let need=li.needed-li.progress;for(let l=level+1;l<50;l++)need+=xpForLevel(l);eta50=need+" XP";}else eta50="достигнут";
+ /* разбивки */
+ const exRows=Object.keys(EXS).map(k=>[EXS[k],workouts.filter(w=>(w.ex||"pullups")===k).reduce((s,w)=>s+Number(w.reps),0)]);
+ const gripRows=[];Object.keys(GRIPS).forEach(g=>Object.keys(WIDTHS).forEach(wd=>{const v=pull.filter(w=>(w.grip||"normal")===g&&(w.width||"normal")===wd).reduce((s,w)=>s+Number(w.reps),0);if(v)gripRows.push([GRIPS[g].n+" · "+WIDTHS[wd].n.toLowerCase(),v]);}));
+ const wd=[0,0,0,0,0,0,0],names=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];workouts.forEach(w=>{wd[(new Date(w.time).getDay()+6)%7]+=Number(w.reps);});
+ const sizes={"1–5":0,"6–10":0,"11–15":0,"16–20":0,"21+":0};pull.forEach(w=>{const r=Number(w.reps);sizes[r<=5?"1–5":r<=10?"6–10":r<=15?"11–15":r<=20?"16–20":"21+"]++;});
+ const top=[...pull].sort((a,b)=>b.reps-a.reps||new Date(b.time)-new Date(a.time)).slice(0,5);
+ /* сессии и экономика */
+ const ss=extra.sessions||[],ssTime=ss.reduce((s,x)=>s+x.dur,0),v=V();
+ const ach=achievements.filter(a=>{try{return a.check()||(extra.achSeen||[]).includes(a.title);}catch(e){return false;}}).length;
+ const owned=extra.ownedItems.length+extra.ownedThemes.length-1;
+ const totalItems=Object.keys(COLLS).reduce((s,c)=>s+collItems(c).filter(i=>i.cost>0).length,0);
+ const prCount=workouts.filter(w=>w.pr).length;
+ el.innerHTML=
+ '<div class="card hero"><div class="small-label">УРОВЕНЬ И ОПЫТ</div><div class="level-number">'+level+(extra.prestige?'<span style="font-size:22px"> ★'+extra.prestige+'</span>':"")+'</div><div class="level-name">'+getRank(level)+'</div><div class="progress-bg"><div class="progress-fill" style="width:'+Math.floor(li.progress/li.needed*100)+'%"></div></div><div class="progress-info"><span>'+li.progress+' / '+li.needed+' XP</span><span>Ещё '+(li.needed-li.progress)+' XP</span></div></div>'
+ +'<div class="card">'+stRow("XP в текущем цикле",xp)+stRow("XP за всё время",lifeXP)+stRow("Средний XP за подход",Math.round(lifeXP/sets))+stRow("До следующего уровня (по темпу 14 дней)",eta)+stRow("До 50 уровня (престиж)",eta50)+stRow("Бонус XP",'×'+(prestigeMult()*boostMult()).toFixed(2))+'</div>'
+ +'<div class="section-title">Объём</div><div class="stats">'+stTile(total,"Подтягиваний всего")+stTile(allReps,"Повторений всех упражнений")+stTile(sets,"Подходов")+stTile((total/Math.max(1,pull.length)).toFixed(1),"Среднее за подход")+stTile(Math.round(total/nDays),"В среднем за день")+stTile(curM,"Подтягиваний в этом месяце")+'</div>'
+ +'<div class="card" style="margin-top:12px">'+stRow("Лучший подход",getRecord())+stRow("Лучший день",bestDay?bestDay[1]+" · "+new Date(bestDay[0]+"T12:00:00").toLocaleDateString("ru-RU",{day:"numeric",month:"short"}):"—")+stRow("Лучшая неделя",bestWeek?bestWeek[1]+" · с "+new Date(bestWeek[0]+"T12:00:00").toLocaleDateString("ru-RU",{day:"numeric",month:"short"}):"—")+stRow("Прошлый месяц",prevM)+stRow("Динамика месяца",prevM?((curM>=prevM?"+":"")+Math.round((curM-prevM)/prevM*100)+"%"):"—")+stRow("Личных рекордов поставлено",prCount)+'</div>'
+ +'<div class="section-title">Регулярность</div><div class="card">'+stRow("Текущая серия",getStreak()+" дн.")+stRow("Самая длинная серия",longestStreak()+" дн.")+stRow("Дней с тренировками",nDays)+stRow("Первая тренировка",new Date(first+"T12:00:00").toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"}))+stRow("Дней с начала пути",since)+stRow("Доля активных дней",Math.round(nDays/since*100)+"%")+stRow("Подходов за тренировочный день",(sets/nDays).toFixed(1))+'</div>'
+ +'<div class="section-title">Разбивки</div><div class="card"><div class="subheading">По упражнениям (повторения)</div>'+stBars(exRows)+(gripRows.length?'<div class="subheading" style="margin-top:14px">Подтягивания по хвату</div>'+stBars(gripRows):"")+'<div class="subheading" style="margin-top:14px">По дням недели (повторения)</div>'+stBars(names.map((n,i)=>[n,wd[i]]))+'<div class="subheading" style="margin-top:14px">Размер подхода (подтягивания)</div>'+stBars(Object.entries(sizes))+'</div>'
+ +'<div class="section-title">Топ-5 подходов</div><div class="card">'+(top.length?top.map((w,i)=>stRow((i+1)+". "+new Date(w.time).toLocaleDateString("ru-RU",{day:"numeric",month:"short",year:"2-digit"})+" · "+(w.grip?(GRIPS[w.grip]||GRIPS.normal).n.toLowerCase()+", "+(WIDTHS[w.width]||WIDTHS.normal).n.toLowerCase():"—"),w.reps+" раз")).join(""):'<div class="empty">Пока пусто</div>')+'</div>'
+ +'<div class="section-title">Тренировки и прогресс</div><div class="card">'+stRow("Завершено тренировок",ss.length)+stRow("Общее время тренировок",ss.length?fmtHours(ssTime):"—")+stRow("Средняя тренировка",ss.length?fmtHours(ssTime/ss.length)+" · "+Math.round(ss.reduce((s,x)=>s+x.sets,0)/ss.length)+" подх.":"—")+stRow("Достижений открыто",ach+" из "+achievements.length)+stRow("Значков месяцев",Object.keys(extra.monthBadges||{}).length)+stRow("Целей календаря выполнено",extra.goalsDone||0)+'</div>'
+ +'<div class="section-title">Экономика</div><div class="card">'+stRow("Заработано UP",extra.earnedCoins)+stRow("Сейчас на балансе",extra.coins)+stRow("Потрачено UP (≈)",Math.max(0,extra.earnedCoins-extra.coins))+stRow("Предметов куплено",owned+" из "+totalItems)+stRow("Кейсов открыто",extra.casesOpened||0)+stRow("Сундуков открыто",extra.chestCount||0)+stRow("Ключей",v.keys+" из 6")+'</div>';
+}
+const _rSt=render;render=function(){_rSt();try{renderStats();}catch(e){console.error(e);}};
+render();
+</script>
+<script>
+/* ===== v7: расширенная таблица лидеров ===== */
+let lbSort="reps";
+myWeek=function(){const w=wk(),v=V(),xp=getXP();return{code:v.code,nick:v.nick||"Игрок",week:weekKey(),reps:w.reduce((s,x)=>s+x.reps,0),up:w.reduce((s,x)=>s+(x.coins||0),0),days:new Set(w.map(x=>x.dateKey)).size,lvl:getLevel(xp),prestige:extra.prestige||0,streak:getStreak(),best:getRecord(),xp:getLifeXP(),total:getTotalReps(),sets:workouts.length};};
+pushNow=async function(){
+ const full=myWeek(),legacy={code:full.code,nick:full.nick,week:full.week,reps:full.reps,up:full.up,days:full.days};
+ const go=b=>tf(SB_URL+"/rest/v1/weeks?on_conflict=code,week",{method:"POST",headers:{...sbH(),Prefer:"resolution=merge-duplicates"},body:JSON.stringify(b)});
+ let r=await go(full);
+ if(r.status===400){const t=await r.text();if(/column|PGRST204/i.test(t)){r=await go(legacy);if(r.ok)return;throw new Error("Запись "+r.status+": "+(await r.text()).slice(0,160));}throw new Error("Запись 400: "+t.slice(0,160));}
+ if(!r.ok)throw new Error("Запись "+r.status+": "+(await r.text()).slice(0,160));
+};
+const lvlKey=r=>(r.prestige||0)*100000+(r.lvl||1)*1000+Math.min(999,Math.floor((r.xp||0)/1000));
+const SORTS={reps:["Повторения",r=>r.reps||0],lvl:["Уровень",lvlKey],streak:["Серия",r=>r.streak||0],best:["Рекорд",r=>r.best||0]};
+function lbRow(r,i,me){
+ const medal=i<3?'<span style="display:inline-block;width:16px;vertical-align:-3px;color:'+["#ffd24a","#c9d1d9","#d98c4a"][i]+'">'+icon("medal")+'</span>':(i+1)+".";
+ const b=k=>lbSort===k?"font-weight:900;color:var(--green)":"";
+ return '<div class="v4row" style="flex-direction:column;align-items:stretch;gap:4px;'+(r.code===me?"background:var(--soft);border-radius:10px;padding:9px 8px;":"")+'"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-weight:800">'+medal+' '+escapeHTML(r.nick||"Игрок")+'</span><span class="badge-chip" style="margin:0;'+b("lvl")+'">LVL '+(r.lvl||1)+(r.prestige?" ★"+r.prestige:"")+'</span></div><div style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;color:var(--muted)"><span style="'+b("reps")+'">'+(r.reps||0)+' повт.</span><span>'+(r.up||0)+' UP</span><span style="'+b("streak")+'">серия '+(r.streak||0)+' дн.</span><span style="'+b("best")+'">рекорд '+(r.best||0)+'</span>'+(r.days!=null?'<span>'+r.days+' дн. нед.</span>':"")+(lbTab==="all"&&r.total?'<span>всего '+r.total+'</span>':"")+'</div></div>';
+}
+openLB=async function(t,so){
+ if(t)lbTab=t;if(so)lbSort=so;
+ let m=$("v4lb");if(!m){m=document.createElement("div");m.id="v4lb";m.className="goal-modal";document.body.appendChild(m);}m.classList.add("show");
+ const chip=(on,label,fn)=>'<button class="v4btn'+(on?"":" alt")+'" style="padding:6px 10px;font-size:11px" onclick="'+fn+'">'+label+'</button>';
+ const tabs='<div style="display:flex;gap:6px;margin:8px 0">'+chip(lbTab==="week","Неделя","openLB('week')")+chip(lbTab==="all","Всё время","openLB('all')")+'</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px"><span class="hint" style="margin:0;align-self:center">Сортировка:</span>'+Object.keys(SORTS).map(k=>chip(lbSort===k,SORTS[k][0],"openLB(null,'"+k+"')")).join("")+'</div>';
+ const shell=b=>{m.innerHTML='<div class="goal-dialog"><h3 style="margin:0">Таблица лидеров</h3>'+tabs+b+'<button class="v4btn alt" style="margin-top:10px" onclick="$(\'v4lb\').classList.remove(\'show\')">Закрыть</button></div>';};
+ if(!SB_URL){shell('<div class="hint">Сервер не подключён</div>');return;}
+ if(!V().nick){shell('<div class="hint" style="margin:0 0 8px">Введите ник, чтобы попасть в таблицу и смотреть её.</div><input id="v4nick3" class="v4in" maxlength="16" placeholder="Введите ник"><button class="v4btn" onclick="setNickLB()">Сохранить и открыть</button>');return;}
+ shell('<div class="hint">Загрузка…</div>');
+ let pe="";const pp=pushNow().catch(x=>{pe=String(x.message||x);});
+ try{
+  const u=lbTab==="week"?"/rest/v1/weeks?week=eq."+weekKey()+"&select=*&order=reps.desc&limit=300":"/rest/v1/weeks?select=*&limit=3000";
+  const rr=await tf(SB_URL+u,{headers:sbH()});let rows=await rr.json();await pp;
+  if(!rr.ok||!Array.isArray(rows))throw new Error("Чтение "+rr.status+": "+JSON.stringify(rows).slice(0,160));
+  if(lbTab==="all"){
+   const a={};rows.sort((x,y)=>x.week<y.week?-1:1).forEach(r=>{const o=a[r.code]||(a[r.code]={code:r.code,reps:0,up:0,lvl:1,prestige:0,streak:0,best:0,xp:0,total:0});o.nick=r.nick;o.reps+=r.reps||0;o.up+=r.up||0;if(r.lvl!=null){o.lvl=r.lvl;o.prestige=r.prestige||0;o.streak=r.streak||0;}o.best=Math.max(o.best,r.best||0);o.xp=Math.max(o.xp,r.xp||0);o.total=Math.max(o.total,r.total||0);});
+   rows=Object.values(a);
+  }
+  const key=SORTS[lbSort][1];rows=rows.sort((x,y)=>key(y)-key(x)||(y.reps||0)-(x.reps||0)).slice(0,30);
+  const me=V().code,mine=rows.findIndex(r=>r.code===me);
+  shell((rows.length?rows.map((r,i)=>lbRow(r,i,me)).join(""):'<div class="hint">Пока никого. Сделай подход, и ты появишься здесь.</div>')+(pe?'<div class="hint" style="color:var(--danger)">Запись: '+escapeHTML(pe)+'</div>':"")+(rows.some(r=>r.lvl==null||r.streak==null)?"":""));
+ }catch(e){shell('<div class="hint" style="color:var(--danger)">Ошибка: '+escapeHTML(String(e&&e.message||e))+'</div>');}
+};
+paintSocial=function(){
+ const e=$("v4social");if(!e)return;const v=V(),me=myWeek();let cmp="";
+ if(friendData){const f=friendData,rows=[["Уровень",me.lvl,f.lvl],["Серия, дн.",me.streak,f.streak],["Рекорд подхода",me.best,f.best],["Повторения (неделя)",me.reps,f.reps],["UP (неделя)",me.up,f.up],["Дни (неделя)",me.days,f.days],["Всего подтягиваний",me.total,f.total]];
+  const cell=(a,b)=>'<b style="color:'+((a!=null&&b!=null&&a>b)?"var(--green)":"inherit")+'">'+(a==null?"—":a)+'</b>';
+  cmp='<table style="width:100%;font-size:13px;margin-top:8px"><tr><th></th><th>'+escapeHTML(me.nick)+'</th><th>'+escapeHTML(f.nick||"Друг")+'</th></tr>'+rows.map(r=>'<tr><td>'+r[0]+'</td><td>'+cell(r[1],r[2])+'</td><td>'+cell(r[2],r[1])+'</td></tr>').join("")+'</table>';}
+ e.innerHTML='<h3 style="margin:0 0 6px">Рейтинг с другом</h3>'+(SB_URL?'':'<div class="hint" style="color:var(--danger)">Сервер пока не подключён</div>')+'<div class="hint" style="margin:0">Ник меняется в профиле. Твой код: <b>'+v.code+'</b></div>Код друга<input id="v4fr" class="v4in" value="'+escapeHTML(v.friend)+'" onchange="setFriend()"><button class="v4btn" onclick="loadFriend()">Обновить</button>'+cmp;
+};
 render();
 </script>
 </body>
